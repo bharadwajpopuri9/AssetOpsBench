@@ -30,6 +30,8 @@ jobs:
           uv venv .venv-harbor --python 3.12
           uv pip install --python .venv-harbor/bin/python --override agents/stirrup_agent/overrides.txt -r runtime/requirements-host.txt -r agents/stirrup_agent/requirements.txt pytest==9.0.2
           .venv-harbor/bin/python -m pytest agents/stirrup_agent/tests -q
+      - name: Run provenance regressions
+        run: .venv-harbor/bin/python -m unittest discover -s scripts/tests
       - name: Lightweight runtime build
         run: docker build --pull --platform linux/amd64 -f runtime/base/Dockerfile -t assetopsbench/runtime:ci .
       - name: Agent database isolation and MCP exchange

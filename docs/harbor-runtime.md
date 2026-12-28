@@ -116,6 +116,40 @@ Verify that a reference solution passes and a no-op fails. For writes, inspect t
 
 Check both MCP protocol and domain errors. Distinguish infrastructure and configuration failures from valid executions that fail task criteria. Define output paths, tolerances and accepted alternatives in the task.
 
+## Record run provenance
+
+A result can be traced later only if it names the scorer, judge, task commit and scenario behind it. Harbor already saves a digest of the whole task. The verifier supplies the scorer details by writing `/logs/verifier/scorer.json`, because `reward.json` accepts only numbers:
+
+```json
+{
+  "scorer_version": "1.2.0",
+  "judge_model": "provider/exact-model-version",
+  "judge_prompt_sha256": "<64 hex characters>"
+}
+```
+
+A deterministic verifier sets `judge_model` to `"none"` and omits `judge_prompt_sha256`. Give the exact judge version, not an alias that can move.
+
+After a job finishes, write `provenance.json` beside each trial's `result.json`:
+
+```sh
+.venv-harbor/bin/python scripts/record_provenance.py /path/to/jobs/<job>
+```
+
+| Field | Meaning |
+| --- | --- |
+| `scenario.task_commit` | Commit of the task the agent ran, from Harbor for git tasks or from a local checkout whose committed files match the recorded digest |
+| `scenario.task_digest` | Harbor's digest of the whole task, including its grader |
+| `scenario.scenario_digest` | Hash of only `instruction.md`, `environment/` and the agent-facing `task.toml` settings; unchanged when only the grader changes |
+| `scorer` | The declaration above, with the digest and commit of the task that graded the run |
+| `result_sha256`, `lock_sha256` | Hashes of the Harbor files the record describes |
+
+Records are never overwritten. To score a saved run again, use `harbor job regrade <job> -p <task>` and record the new job. The new record names the original trial and keeps the scenario the agent ran. Keep the original job in place, and record it before editing the task.
+
+A trial with a gap is not recorded, and the command exits with status 1. If the task files have moved or changed, pass `--task-dir` with a checkout at the right commit; it is used only when its digest matches. `--allow-missing` records the trial anyway and lists the reason for each gap.
+
+The scorer details are the verifier's own claim. Use a separate verifier: in shared mode the agent can write to `/logs/verifier`. Multi-step tasks are not supported.
+
 ## Verify the runtime
 
 ```sh
@@ -124,6 +158,8 @@ uv run pytest src/servers/wo/tests src/servers/iot/tests src/servers/utilities/t
 docker build -f runtime/tsfm/Dockerfile.tests -t assetopsbench/runtime:scientific-tests runtime/tsfm
 docker run --rm --network none -v "$PWD:/work" -w /work -e PYTHONPATH=/work/src:/work assetopsbench/runtime:scientific-tests pytest src/servers/tsfm/tests tests -q -k 'not integration'
 ```
+
+`.venv-harbor/bin/python -m unittest discover -s scripts/tests` checks the provenance recorder without Docker.
 
 The scientific test image needs the scientific base built above. Optional adapter tests live in `agents/stirrup_agent/tests/`; follow the [adapter test instructions](../agents/stirrup_agent/README.md#run-adapter-tests) to run them without Docker or model credentials. Maintained gates are in [CI](../.github/workflows/harbor-runtime.yml). Tests do not establish real-model performance or compatibility with every resource/deployment.
 
